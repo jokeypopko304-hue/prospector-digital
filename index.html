@@ -149,12 +149,35 @@ const SEGMENTS={"Restaurantes e lanchonetes":'["amenity"~"^(restaurant|fast_food
 let radar=[];
 $("rSegment").innerHTML=Object.keys(SEGMENTS).map(k=>'<option>'+esc(k)+'</option>').join("");
 const quote=v=>v.replace(/["\\]/g,"");
-function toCompany(el,city,state,segment){const t=el.tags||{};return {ref:"osm:"+el.type+"/"+el.id,name:t.name,city,state,segment,website:t.website||t["contact:website"]||t.url||"",phone:t.phone||t["contact:phone"]||t["contact:whatsapp"]||"",email:t.email||t["contact:email"]||"",address:[t["addr:street"],t["addr:housenumber"],t["addr:suburb"]].filter(Boolean).join(", ")}}
+function toCompany(el,city,state,segment){const t=el.tags||{};return {ref:"osm:"+el.type+"/"+el.id,name:t.name,city,state,segment,website:t.website||t["contact:website"]||t.url||"",phone:t.phone||t["contact:phone"]||t["contact:whatsapp"]||"",email:t.email||t["contact:email"]||"",social:{WhatsApp:t["contact:whatsapp"]||"",Instagram:t["contact:instagram"]||t.instagram||"",Facebook:t["contact:facebook"]||t.facebook||""},hours:t.opening_hours||"",address:[t["addr:street"],t["addr:housenumber"],t["addr:suburb"]].filter(Boolean).join(", ")}}
+const FREE_MAIL=/^(gmail|hotmail|outlook|yahoo|live|icloud|bol|uol|terra)\./i;
+const items=c=>[["Site",c.website],["Telefone",c.phone],["WhatsApp",c.social.WhatsApp],["E-mail",c.email],["Instagram",c.social.Instagram],["Facebook",c.social.Facebook],["Endereço",c.address],["Horário",c.hours]];
+const missing=c=>items(c).filter(x=>!x[1]).map(x=>x[0]);
+async function dns(domain){try{const r=await fetch("https://dns.google/resolve?type=A&name="+encodeURIComponent(domain));if(!r.ok)return null;const j=await r.json();if(j.Status===3)return false;if(j.Status===0)return !!j.Answer;return null}catch(e){return null}}
+async function checkSite(c){
+ const slug=c.name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+ const mail=(c.email.split("@")[1]||"").toLowerCase();
+ const domains=[...new Set([mail&&!FREE_MAIL.test(mail)?mail:"",slug.length>3?slug+".com.br":"",slug.length>3?slug+".com":""].filter(Boolean))];
+ const results=await Promise.all(domains.map(async d=>[d,await dns(d)]));
+ return {found:results.filter(r=>r[1]===true).map(r=>r[0]),failed:results.filter(r=>r[1]===null).length,tested:domains}
+}
+function verdict(c){
+ const k=c.check;if(c.website)return "Há um site informado no mapa. Abra e confira se funciona.";
+ if(!k)return "";
+ if(k.found.length)return "Possível domínio: "+k.found.join(", ")+". Pode ser de outra empresa, abra e confira.";
+ if(k.failed||!k.tested.length)return "Não foi possível completar a verificação de domínio. Confira manualmente.";
+ return "Sem site no mapa e nada em "+k.tested.join(" e ")+". Ainda pode existir com outro nome: confirme no Google.";
+}
+const link=(label,url)=>'<a style="color:var(--blue)" target="_blank" rel="noopener" href="'+esc(url)+'">'+label+'</a>';
+function diagnosis(c){
+ const q=encodeURIComponent(c.name+" "+c.city+" "+c.state);
+ return '<div class="notice" style="flex-basis:100%;overflow-wrap:anywhere">'+items(c).map(([n,v])=>'<div>'+(v?"✅":"❌")+' '+n+': '+esc(v||"não está no mapa")+'</div>').join("")+'<p><strong>Site e domínio:</strong> '+esc(c.checking?"Verificando…":verdict(c))+'</p><div class="actions">'+(c.website&&/^https?:/i.test(c.website)?link("Abrir site",c.website):"")+(c.check?c.check.found.map(d=>link("Abrir "+esc(d),"https://"+d)).join(""):"")+link("Google","https://www.google.com/search?q="+q)+link("Google Maps","https://www.google.com/maps/search/?api=1&query="+q)+link("Instagram","https://www.google.com/search?q="+q+"+instagram")+'</div></div>'
+}
 const isSaved=c=>prospects.some(p=>p.source_reference===c.ref||((p.business_name||"").toLowerCase()===c.name.toLowerCase()&&(p.city||"").toLowerCase()===c.city.toLowerCase()));
 function renderRadar(){
  if(!radar.length){$("radarList").innerHTML='<div class="empty">Nenhuma empresa para mostrar. Confira a grafia da cidade ou tente outro segmento.</div>';return}
  const list=radar.map((c,i)=>[c,i]).filter(([c])=>(!$("fSite").checked||!c.website)&&(!$("fAddress").checked||!c.address)&&(!$("fPhone").checked||c.phone));
- $("radarList").innerHTML='<h2>'+list.length+' de '+radar.length+' empresas</h2>'+list.map(([c,i])=>'<div class="row" style="padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="overflow-wrap:anywhere"><strong>'+esc(c.name)+'</strong><div class="muted">'+esc(c.address||"Sem endereço")+' · '+esc(c.phone||"Sem telefone")+' · '+(c.website?"Tem site":"Sem site no mapa")+'</div></div><div class="actions"><a style="color:var(--blue);align-self:center" target="_blank" rel="noopener" href="https://www.google.com/search?q='+encodeURIComponent(c.name+" "+c.city+" "+c.state)+'">Conferir no Google</a><button data-add="'+i+'"'+(isSaved(c)?' disabled>Já salva':'>Salvar')+'</button></div></div>').join("");
+ $("radarList").innerHTML='<h2>'+list.length+' de '+radar.length+' empresas</h2>'+list.map(([c,i])=>'<div class="row" style="padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="overflow-wrap:anywhere"><strong>'+esc(c.name)+'</strong><div class="muted">'+esc(c.address||"Sem endereço")+' · '+esc(c.phone||"Sem telefone")+' · '+(c.website?"Tem site":"Sem site no mapa")+'</div><div class="muted">Faltam '+missing(c).length+' de 8 informações no mapa</div></div><div class="actions"><button class="secondary" data-check="'+i+'">Analisar</button><button data-add="'+i+'"'+(isSaved(c)?' disabled>Já salva':'>Salvar')+'</button></div>'+(c.open?diagnosis(c):"")+'</div>').join("")+(radar.length>=500?'<p class="muted">A busca chegou ao limite de 500. Escolha um segmento mais específico.</p>':"");
 }
 $("radarForm").addEventListener("submit",async e=>{e.preventDefault();
  const city=quote($("rCity").value.trim()),state=quote($("rState").value.trim().toUpperCase()),segment=$("rSegment").value;
@@ -170,9 +193,9 @@ $("radarForm").addEventListener("submit",async e=>{e.preventDefault();
   if(workspaceId){const {error}=await sb.from("search_runs").insert({workspace_id:workspaceId,created_by:currentUser.id,search_mode:"manual",region:city,state,segment,source_type:"public_dataset",requested_limit:500,status:"completed",results_count:radar.length,finished_at:new Date().toISOString()});if(error)message("radarMsg","A busca funcionou, mas o histórico não foi salvo: "+error.message)}
  }catch(err){$("radarList").innerHTML='<div class="empty">A busca não foi concluída.</div>';message("radarMsg","Erro: "+err.message)}
  setBusy("radarBtn",false,"Buscar empresas")});
-$("radarList").addEventListener("click",async e=>{const b=e.target.closest("[data-add]");if(!b)return;if(!workspaceId){message("radarMsg","Crie seu espaço de trabalho antes de salvar.");return}
+$("radarList").addEventListener("click",async e=>{const a=e.target.closest("[data-check]");if(a){const c=radar[a.dataset.check];c.open=!c.open;if(c.open&&!c.website&&!c.check&&!c.checking){c.checking=true;renderRadar();c.check=await checkSite(c);c.checking=false}renderRadar();return}const b=e.target.closest("[data-add]");if(!b)return;if(!workspaceId){message("radarMsg","Crie seu espaço de trabalho antes de salvar.");return}
  const c=radar[b.dataset.add];b.disabled=true;
- const {error}=await sb.from("prospects").insert({workspace_id:workspaceId,created_by:currentUser.id,business_name:c.name.slice(0,200),website_url:c.website||null,email:c.email||null,phone:c.phone||null,city:c.city,state:c.state,segment:c.segment,source_type:"public_dataset",source_reference:c.ref,source_checked_at:new Date().toISOString(),notes:c.address?"Endereço: "+c.address:null});
+ const {error}=await sb.from("prospects").insert({workspace_id:workspaceId,created_by:currentUser.id,business_name:c.name.slice(0,200),website_url:c.website||null,email:c.email||null,phone:c.phone||null,city:c.city,state:c.state,segment:c.segment,source_type:"public_dataset",source_reference:c.ref,source_checked_at:new Date().toISOString(),notes:[c.address?"Endereço: "+c.address:"","Faltam no mapa: "+(missing(c).join(", ")||"nada"),c.check?"Verificação: "+verdict(c):""].filter(Boolean).join("\n")});
  if(error){b.disabled=false;message("radarMsg","Erro ao salvar: "+error.message);return}
  await refreshData();renderRadar()});
 ["fSite","fAddress","fPhone"].forEach(id=>$(id).addEventListener("change",()=>{if(radar.length)renderRadar()}));
