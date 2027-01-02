@@ -102,7 +102,7 @@ h1{font-size:28px;margin:6px 0}h2{font-size:18px;margin:0 0 16px}.muted{color:va
   </section>
   <section id="approvalsPage" class="hidden"><div class="card"><h2>Fila de aprovações</h2><p class="muted">Confira cada empresa antes de decidir.</p><div id="approvalMsg" class="notice hidden"></div><div id="approvalList"><div class="empty">Nenhuma aprovação pendente no momento.</div></div></div></section>
   <section id="agentsPage" class="hidden"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
-   <div class="card" style="grid-column:1/-1"><div class="eyebrow">Agente 01</div><h2>Prospecção</h2><p class="muted">Busca empresas no mapa, descarta as que já têm site ou já estão salvas, testa domínios e envia as melhores para sua aprovação. Segue regras fixas (ainda sem IA) e não contata ninguém.</p>
+   <div class="card" style="grid-column:1/-1"><div class="eyebrow">Agente 01</div><h2>Prospecção</h2><p class="muted">Busca empresas no mapa, descarta as que já têm site ou já estão salvas (restaurante com cardápio em PDF continua valendo), testa domínios e envia as melhores para sua aprovação. Segue regras fixas (ainda sem IA) e não contata ninguém.</p>
     <form id="agentForm" class="formgrid">
      <div class="field"><label for="aCity">Cidade (com acentos) *</label><input id="aCity" required placeholder="Aracaju"></div>
      <div class="field"><label for="aState">Estado (UF) *</label><input id="aState" required maxlength="2" pattern="[A-Za-z]{2}" placeholder="SE"></div>
@@ -155,9 +155,12 @@ const SEGMENTS={"Restaurantes e lanchonetes":'["amenity"~"^(restaurant|fast_food
 let radar=[];
 $("aSegment").innerHTML=$("rSegment").innerHTML=Object.keys(SEGMENTS).map(k=>'<option>'+esc(k)+'</option>').join("");
 const quote=v=>v.replace(/["\\]/g,"");
-function toCompany(el,city,state,segment){const t=el.tags||{};return {ref:"osm:"+el.type+"/"+el.id,name:t.name,city,state,segment,website:t.website||t["contact:website"]||t.url||"",phone:t.phone||t["contact:phone"]||t["contact:whatsapp"]||"",email:t.email||t["contact:email"]||"",social:{WhatsApp:t["contact:whatsapp"]||"",Instagram:t["contact:instagram"]||t.instagram||"",Facebook:t["contact:facebook"]||t.facebook||""},hours:t.opening_hours||"",address:[t["addr:street"],t["addr:housenumber"],t["addr:suburb"]].filter(Boolean).join(", ")}}
+function toCompany(el,city,state,segment){const t=el.tags||{};return {ref:"osm:"+el.type+"/"+el.id,name:t.name,city,state,segment,website:t.website||t["contact:website"]||t.url||"",phone:t.phone||t["contact:phone"]||t["contact:whatsapp"]||"",email:t.email||t["contact:email"]||"",social:{WhatsApp:t["contact:whatsapp"]||"",Instagram:t["contact:instagram"]||t.instagram||"",Facebook:t["contact:facebook"]||t.facebook||""},menu:[t["website:menu"],t["contact:menu"],t.menu].find(v=>/^https?:/i.test(v||""))||"",hours:t.opening_hours||"",address:[t["addr:street"],t["addr:housenumber"],t["addr:suburb"]].filter(Boolean).join(", ")}}
 const FREE_MAIL=/^(gmail|hotmail|outlook|yahoo|live|icloud|bol|uol|terra)\./i;
-const items=c=>[["Site",c.website],["Telefone",c.phone],["WhatsApp",c.social.WhatsApp],["E-mail",c.email],["Instagram",c.social.Instagram],["Facebook",c.social.Facebook],["Endereço",c.address],["Horário",c.hours]];
+const FOOD="Restaurantes e lanchonetes";
+const pdfMenu=c=>c.segment===FOOD&&/\.pdf($|[?#])/i.test(c.menu);
+const menuText=c=>c.menu?(pdfMenu(c)?"Cardápio em PDF: ":"Cardápio on-line: ")+c.menu:"";
+const items=c=>[["Site",c.website],["Telefone",c.phone],["WhatsApp",c.social.WhatsApp],["E-mail",c.email],["Instagram",c.social.Instagram],["Facebook",c.social.Facebook],["Endereço",c.address],["Horário",c.hours],...(c.segment===FOOD?[["Cardápio",menuText(c)]]:[])];
 const missing=c=>items(c).filter(x=>!x[1]).map(x=>x[0]);
 async function dns(domain){try{const r=await fetch("https://dns.google/resolve?type=A&name="+encodeURIComponent(domain));if(!r.ok)return null;const j=await r.json();if(j.Status===3)return false;if(j.Status===0)return !!j.Answer;return null}catch(e){return null}}
 async function checkSite(c){
@@ -177,7 +180,7 @@ function verdict(c){
 const link=(label,url)=>'<a style="color:var(--blue)" target="_blank" rel="noopener" href="'+esc(url)+'">'+label+'</a>';
 function diagnosis(c){
  const q=encodeURIComponent(c.name+" "+c.city+" "+c.state);
- return '<div class="notice" style="flex-basis:100%;overflow-wrap:anywhere">'+items(c).map(([n,v])=>'<div>'+(v?"✅":"❌")+' '+n+': '+esc(v||"não está no mapa")+'</div>').join("")+'<p><strong>Site e domínio:</strong> '+esc(c.checking?"Verificando…":verdict(c))+'</p><div class="actions">'+(c.website&&/^https?:/i.test(c.website)?link("Abrir site",c.website):"")+(c.check?c.check.found.map(d=>link("Abrir "+esc(d),"https://"+d)).join(""):"")+link("Google","https://www.google.com/search?q="+q)+link("Google Maps","https://www.google.com/maps/search/?api=1&query="+q)+link("Instagram","https://www.google.com/search?q="+q+"+instagram")+'</div></div>'
+ return '<div class="notice" style="flex-basis:100%;overflow-wrap:anywhere">'+items(c).map(([n,v])=>'<div>'+(v?"✅":"❌")+' '+n+': '+esc(v||"não está no mapa")+'</div>').join("")+'<p><strong>Site e domínio:</strong> '+esc(c.checking?"Verificando…":verdict(c))+'</p><div class="actions">'+(c.website&&/^https?:/i.test(c.website)?link("Abrir site",c.website):"")+(c.menu?link("Abrir cardápio",c.menu):"")+(c.check?c.check.found.map(d=>link("Abrir "+esc(d),"https://"+d)).join(""):"")+link("Google","https://www.google.com/search?q="+q)+link("Google Maps","https://www.google.com/maps/search/?api=1&query="+q)+link("Instagram","https://www.google.com/search?q="+q+"+instagram")+'</div></div>'
 }
 async function findCompanies(city,state,segment){
  const query='[out:json][timeout:60];area["ISO3166-2"="BR-'+state+'"]->.uf;rel(area.uf)["boundary"="administrative"]["admin_level"="8"]["name"="'+city+'"];map_to_area->.c;nwr'+SEGMENTS[segment]+'["name"](area.c);out center tags 500;';
@@ -188,9 +191,9 @@ async function findCompanies(city,state,segment){
  return (json.elements||[]).map(el=>toCompany(el,city,state,segment))
 }
 async function logSearch(city,state,segment,count){return sb.from("search_runs").insert({workspace_id:workspaceId,created_by:currentUser.id,search_mode:"manual",region:city,state,segment,source_type:"public_dataset",requested_limit:500,status:"completed",results_count:count,finished_at:new Date().toISOString()})}
-const toProspect=c=>({workspace_id:workspaceId,created_by:currentUser.id,business_name:c.name.slice(0,200),website_url:c.website||null,email:c.email||null,phone:c.phone||c.social.WhatsApp||null,city:c.city,state:c.state,segment:c.segment,source_type:"public_dataset",source_reference:c.ref,source_checked_at:new Date().toISOString(),opportunity_level:level(c),notes:[c.address?"Endereço: "+c.address:"",c.social.Instagram?"Instagram: "+c.social.Instagram:"",c.social.Facebook?"Facebook: "+c.social.Facebook:"","Faltam no mapa: "+(missing(c).join(", ")||"nada"),c.check?"Verificação: "+verdict(c):""].filter(Boolean).join("\n")});
-const score=c=>(c.phone||c.social.WhatsApp?4:0)+(c.social.Instagram?2:0)+(c.social.Facebook?1:0)+(c.email?1:0)+(c.address?1:0)+(c.hours?1:0);
-const level=c=>c.website||c.check?.found.length?"unassessed":score(c)>=6?"high":score(c)>=4?"medium":"low";
+const toProspect=c=>({workspace_id:workspaceId,created_by:currentUser.id,business_name:c.name.slice(0,200),website_url:c.website||null,email:c.email||null,phone:c.phone||c.social.WhatsApp||null,city:c.city,state:c.state,segment:c.segment,source_type:"public_dataset",source_reference:c.ref,source_checked_at:new Date().toISOString(),opportunity_level:level(c),notes:[c.address?"Endereço: "+c.address:"",c.social.Instagram?"Instagram: "+c.social.Instagram:"",c.social.Facebook?"Facebook: "+c.social.Facebook:"",menuText(c),"Faltam no mapa: "+(missing(c).join(", ")||"nada"),c.check?"Verificação: "+verdict(c):""].filter(Boolean).join("\n")});
+const score=c=>(pdfMenu(c)?4:0)+(c.phone||c.social.WhatsApp?4:0)+(c.social.Instagram?2:0)+(c.social.Facebook?1:0)+(c.email?1:0)+(c.address?1:0)+(c.hours?1:0);
+const level=c=>pdfMenu(c)?"high":c.website||c.check?.found.length?"unassessed":score(c)>=6?"high":score(c)>=4?"medium":"low";
 const LEVELS={high:"Alta",medium:"Média",low:"Baixa",unassessed:"Não avaliada"};
 $("agentForm").addEventListener("submit",async e=>{e.preventDefault();if(!workspaceId){message("agentMsg","Crie seu espaço de trabalho antes.");return}
  const city=quote($("aCity").value.trim()),state=quote($("aState").value.trim().toUpperCase()),segment=$("aSegment").value,limit=+$("aLimit").value;
@@ -200,16 +203,16 @@ $("agentForm").addEventListener("submit",async e=>{e.preventDefault();if(!worksp
   const all=await findCompanies(city,state,segment);
   await refreshData();
   const seen=new Set();
-  const fresh=all.filter(c=>{const k=c.name.toLowerCase();if(c.website||isSaved(c)||seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>score(b)-score(a));
+  const fresh=all.filter(c=>{const k=c.name.toLowerCase();if((c.website&&!pdfMenu(c))||isSaved(c)||seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>score(b)-score(a));
   const chosen=[];let withDomain=0,next=0;
   while(chosen.length<limit&&next<fresh.length&&next<60){
    const c=fresh[next++];message("agentMsg","Verificando "+next+": "+c.name);
-   c.check=await checkSite(c);if(c.check.found.length){withDomain++;continue}chosen.push(c)
+   if(!c.website)c.check=await checkSite(c);if(c.check?.found.length&&!pdfMenu(c)){withDomain++;continue}chosen.push(c)
   }
   if(chosen.length){const {error}=await sb.from("prospects").insert(chosen.map(toProspect));if(error)throw new Error(error.message)}
   const log=await logSearch(city,state,segment,all.length);
   await refreshData();
-  message("agentMsg",["Encontradas no mapa: "+all.length,"Sem site no mapa, novas e sem repetição: "+fresh.length,"Separadas por possível domínio próprio: "+withDomain,"Enviadas para aprovação: "+chosen.length,chosen.length?"Abra a aba Aprovações.":"Tente outro segmento ou cidade.",log.error?"O histórico da busca não foi salvo.":""].filter(Boolean).join("\n"));
+  message("agentMsg",["Encontradas no mapa: "+all.length,"Sem site ou com cardápio em PDF, novas: "+fresh.length,"Separadas por possível domínio próprio: "+withDomain,"Enviadas para aprovação: "+chosen.length,chosen.length?"Abra a aba Aprovações.":"Tente outro segmento ou cidade.",log.error?"O histórico da busca não foi salvo.":""].filter(Boolean).join("\n"));
  }catch(err){message("agentMsg","Erro: "+err.message)}
  setBusy("agentBtn",false,"Executar agente")});
 function renderApprovals(){
@@ -234,7 +237,7 @@ const isSaved=c=>prospects.some(p=>p.source_reference===c.ref||((p.business_name
 function renderRadar(){
  if(!radar.length){$("radarList").innerHTML='<div class="empty">Nenhuma empresa para mostrar. Confira a grafia da cidade ou tente outro segmento.</div>';return}
  const list=radar.map((c,i)=>[c,i]).filter(([c])=>(!$("fSite").checked||!c.website)&&(!$("fAddress").checked||!c.address)&&(!$("fPhone").checked||c.phone));
- $("radarList").innerHTML='<h2>'+list.length+' de '+radar.length+' empresas</h2>'+list.map(([c,i])=>'<div class="row" style="padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="overflow-wrap:anywhere"><strong>'+esc(c.name)+'</strong><div class="muted">'+esc(c.address||"Sem endereço")+' · '+esc(c.phone||"Sem telefone")+' · '+(c.website?"Tem site":"Sem site no mapa")+'</div><div class="muted">Faltam '+missing(c).length+' de 8 informações no mapa</div></div><div class="actions"><button class="secondary" data-check="'+i+'">Analisar</button><button data-add="'+i+'"'+(isSaved(c)?' disabled>Já salva':'>Salvar')+'</button></div>'+(c.open?diagnosis(c):"")+'</div>').join("")+(radar.length>=500?'<p class="muted">A busca chegou ao limite de 500. Escolha um segmento mais específico.</p>':"");
+ $("radarList").innerHTML='<h2>'+list.length+' de '+radar.length+' empresas</h2>'+list.map(([c,i])=>'<div class="row" style="padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><div style="overflow-wrap:anywhere"><strong>'+esc(c.name)+'</strong><div class="muted">'+esc(c.address||"Sem endereço")+' · '+esc(c.phone||"Sem telefone")+' · '+(c.website?"Tem site":"Sem site no mapa")+'</div><div class="muted">Faltam '+missing(c).length+' de '+items(c).length+' informações no mapa'+(pdfMenu(c)?' · Cardápio em PDF':'')+'</div></div><div class="actions"><button class="secondary" data-check="'+i+'">Analisar</button><button data-add="'+i+'"'+(isSaved(c)?' disabled>Já salva':'>Salvar')+'</button></div>'+(c.open?diagnosis(c):"")+'</div>').join("")+(radar.length>=500?'<p class="muted">A busca chegou ao limite de 500. Escolha um segmento mais específico.</p>':"");
 }
 $("radarForm").addEventListener("submit",async e=>{e.preventDefault();
  const city=quote($("rCity").value.trim()),state=quote($("rState").value.trim().toUpperCase()),segment=$("rSegment").value;
